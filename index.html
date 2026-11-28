@@ -1,0 +1,240 @@
+    const catGroup = new THREE.Group(); scene.add(catGroup);
+    const furMat = new THREE.MeshStandardMaterial({ color: 0xe08234, roughness: 0.7 });
+    const darkFurMat = new THREE.MeshStandardMaterial({ color: 0xa85214, roughness: 0.8 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x76ff03 });
+
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.65, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; catGroup.add(shadow);
+
+    const bodyPivot = new THREE.Group(); bodyPivot.position.y = 0.55; catGroup.add(bodyPivot);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 1.15), furMat); bodyPivot.add(torso);
+
+    const headGroup = new THREE.Group(); headGroup.position.set(0, 0.32, 0.65); bodyPivot.add(headGroup);
+    headGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.46, 0.48), furMat));
+
+    const earGeo = new THREE.ConeGeometry(0.11, 0.24, 4);
+    const earL = new THREE.Mesh(earGeo, darkFurMat); earL.position.set(-0.16, 0.32, 0);
+    const earR = new THREE.Mesh(earGeo, darkFurMat); earR.position.set(0.16, 0.32, 0);
+    headGroup.add(earL, earR);
+
+    const eyeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.05);
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.13, 0.05, 0.24);
+    const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.13, 0.05, 0.24);
+    headGroup.add(eyeL, eyeR);
+
+    const tailPivot = new THREE.Group(); tailPivot.position.set(0, 0.15, -0.58); bodyPivot.add(tailPivot);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.85), darkFurMat);
+    tail.position.set(0, 0.25, -0.35); tail.rotation.x = 0.6; tailPivot.add(tail);
+
+    function makeLeg(x, z) {
+      const p = new THREE.Group(); p.position.set(x, -0.15, z);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.45, 0.15), darkFurMat); m.position.y = -0.2;
+      p.add(m); bodyPivot.add(p); return p;
+    }
+    const legFL = makeLeg(-0.2, 0.4), legFR = makeLeg(0.2, 0.4), legBL = makeLeg(-0.2, -0.4), legBR = makeLeg(0.2, -0.4);
+
+    const state = { s: 'idle', target: null, vy: 0, y: 0, ai: true, timer: 100, f: 0 };
+    const aiBtn = document.getElementById('aiBtn');
+    aiBtn.onclick = () => { state.ai = !state.ai; aiBtn.textContent = `Auto AI: ${state.ai ? 'ON' : 'OFF'}`; aiBtn.classList.toggle('on', state.ai); };
+
+    function act(s) {
+      state.s = s;
+      const alert = ['hiss', 'pounce', 'swat'].includes(s);
+      redAlert.classList.toggle('on', alert);
+      eyeMat.color.setHex(alert ? 0xff1111 : 0x76ff03);
+      furMat.emissive.setHex(alert ? 0x550000 : 0x000000);
+      if (s === 'jump' || s === 'pounce') state.vy = s === 'pounce' ? 0.16 : 0.22;
+      if (['jump', 'pounce', 'swat', 'hiss'].includes(s)) { clearTimeout(state.rt); state.rt = setTimeout(() => act('idle'), 850); }
+    }
+
+    const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#topBar,#botBar')) return;
+      mouse.x = (e.clientX / innerWidth) * 2 - 1; mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObject(floorPlane);
+      if (hits.length > 0) {
+        const pt = hits.at(0).point;
+        state.target = new THREE.Vector3(THREE.MathUtils.clamp(pt.x, -4.5, 4.5), 0, THREE.MathUtils.clamp(pt.z, -8, 4.2));
+        act(catGroup.position.distanceTo(state.target) > 4.5 ? 'run' : 'walk');
+      }
+    });
+
+    const keys = {};
+    onkeydown = (e) => { keys[e.key.toLowerCase()] = true; const m = { '1':'idle','2':'walk','3':'run','4':'jump','5':'pounce','6':'swat','7':'hiss','8':'loaf','9':'stretch',' ':'jump' }; if (m[e.key]) act(m[e.key]); };
+    onkeyup = (e) => keys[e.key.toLowerCase()] = false;
+    window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      state.f += 0.12; const t = state.f;
+      let moveX = 0, moveZ = 0, spd = keys['shift'] ? 0.09 : 0.045;
+      if (keys['arrowleft'] || keys['a']) moveX -= spd;
+      if (keys['arrowright'] || keys['d']) moveX += spd;
+      if (keys['arrowup'] || keys['w']) moveZ -= spd;
+      if (keys['arrowdown'] || keys['s']) moveZ += spd;
+
+      if (moveX || moveZ) {
+        state.target = null;
+        catGroup.position.x = THREE.MathUtils.clamp(catGroup.position.x + moveX, -4.5, 4.5);
+        catGroup.position.z = THREE.MathUtils.clamp(catGroup.position.z + moveZ, -8, 4.2);
+        catGroup.rotation.y = Math.atan2(moveX, moveZ);
+        if (!['jump','pounce','swat','hiss'].includes(state.s)) act(keys['shift'] ? 'run' : 'walk');
+      }
+
+      if (state.target) {
+        const diff = new THREE.Vector3().subVectors(state.target, catGroup.position); diff.y = 0;
+        if (diff.length() > 0.12) { catGroup.rotation.y = Math.atan2(diff.x, diff.z); catGroup.position.add(diff.normalize().multiplyScalar(state.s === 'run' ? 0.085 : 0.04)); }
+        else { state.target = null; act('idle'); }
+      }
+
+      state.y += state.vy;
+      if (state.y > 0) state.vy -= 0.012; else { state.y = 0; state.vy = 0; }
+      bodyPivot.position.y = (state.s === 'loaf' ? 0.28 : 0.55) + state.y;
+      shadow.scale.setScalar(Math.max(0.4, 1 - state.y * 0.25));
+
+      const mov = state.s === 'walk' || state.s === 'run', gait = mov ? Math.sin(t * (state.s === 'run' ? 2.4 : 1.3)) * 0.65 : 0;
+      legFL.visible = legFR.visible = legBL.visible = legBR.visible = state.s !== 'loaf';
+      legFL.rotation.x = legBR.rotation.x = gait;
+      legFR.rotation.x = state.s === 'swat' ? -1.4 + Math.sin(t * 4) * 0.5 : -gait;
+      legBL.rotation.x = -gait;
+      torso.scale.set(1, state.s === 'hiss' ? 1.25 : 1, state.s === 'stretch' ? 1.35 : 1);
+      tailPivot.rotation.y = Math.sin(t * 0.8) * 0.45; tailPivot.rotation.x = state.s === 'hiss' ? 0.7 : 0;
+
+      if (bgImg.naturalWidth > innerWidth) {
+        const maxPan = bgImg.offsetWidth - innerWidth;
+        bgImg.style.transform = `translateX(${-maxPan * ((catGroup.position.x + 4.5) / 9)}px)`;
+      }
+
+      if (state.ai && !moveX && !moveZ && !state.target && --state.timer <= 0) {
+        const list = ['walk','run','idle','loaf','stretch','jump','swat','hiss'];
+        const p = list.at(Math.floor(Math.random() * list.length));
+        if (p === 'walk' || p === 'run') state.target = new THREE.Vector3((Math.random() - 0.5) * 7, 0, -6 + Math.random() * 9);
+        act(p); state.timer = 90 + Math.floor(Math.random() * 130);
+      }
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
+    const catGroup = new THREE.Group(); scene.add(catGroup);
+    const furMat = new THREE.MeshStandardMaterial({ color: 0xe08234, roughness: 0.7 });
+    const darkFurMat = new THREE.MeshStandardMaterial({ color: 0xa85214, roughness: 0.8 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x76ff03 });
+
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.65, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; catGroup.add(shadow);
+
+    const bodyPivot = new THREE.Group(); bodyPivot.position.y = 0.55; catGroup.add(bodyPivot);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 1.15), furMat); bodyPivot.add(torso);
+
+    const headGroup = new THREE.Group(); headGroup.position.set(0, 0.32, 0.65); bodyPivot.add(headGroup);
+    headGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.46, 0.48), furMat));
+
+    const earGeo = new THREE.ConeGeometry(0.11, 0.24, 4);
+    const earL = new THREE.Mesh(earGeo, darkFurMat); earL.position.set(-0.16, 0.32, 0);
+    const earR = new THREE.Mesh(earGeo, darkFurMat); earR.position.set(0.16, 0.32, 0);
+    headGroup.add(earL, earR);
+
+    const eyeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.05);
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.13, 0.05, 0.24);
+    const eyeR = new THREE.Mesh(eyeGeo, eyeMat); eyeR.position.set(0.13, 0.05, 0.24);
+    headGroup.add(eyeL, eyeR);
+
+    const tailPivot = new THREE.Group(); tailPivot.position.set(0, 0.15, -0.58); bodyPivot.add(tailPivot);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.85), darkFurMat);
+    tail.position.set(0, 0.25, -0.35); tail.rotation.x = 0.6; tailPivot.add(tail);
+
+    function makeLeg(x, z) {
+      const p = new THREE.Group(); p.position.set(x, -0.15, z);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.45, 0.15), darkFurMat); m.position.y = -0.2;
+      p.add(m); bodyPivot.add(p); return p;
+    }
+    const legFL = makeLeg(-0.2, 0.4), legFR = makeLeg(0.2, 0.4), legBL = makeLeg(-0.2, -0.4), legBR = makeLeg(0.2, -0.4);
+
+    const state = { s: 'idle', target: null, vy: 0, y: 0, ai: true, timer: 100, f: 0 };
+    const aiBtn = document.getElementById('aiBtn');
+    aiBtn.onclick = () => { state.ai = !state.ai; aiBtn.textContent = `Auto AI: ${state.ai ? 'ON' : 'OFF'}`; aiBtn.classList.toggle('on', state.ai); };
+
+    function act(s) {
+      state.s = s;
+      const alert = ['hiss', 'pounce', 'swat'].includes(s);
+      redAlert.classList.toggle('on', alert);
+      eyeMat.color.setHex(alert ? 0xff1111 : 0x76ff03);
+      furMat.emissive.setHex(alert ? 0x550000 : 0x000000);
+      if (s === 'jump' || s === 'pounce') state.vy = s === 'pounce' ? 0.16 : 0.22;
+      if (['jump', 'pounce', 'swat', 'hiss'].includes(s)) { clearTimeout(state.rt); state.rt = setTimeout(() => act('idle'), 850); }
+    }
+
+    const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#topBar,#botBar')) return;
+      mouse.x = (e.clientX / innerWidth) * 2 - 1; mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObject(floorPlane);
+      if (hits.length > 0) {
+        const pt = hits.at(0).point;
+        state.target = new THREE.Vector3(THREE.MathUtils.clamp(pt.x, -4.5, 4.5), 0, THREE.MathUtils.clamp(pt.z, -8, 4.2));
+        act(catGroup.position.distanceTo(state.target) > 4.5 ? 'run' : 'walk');
+      }
+    });
+
+    const keys = {};
+    onkeydown = (e) => { keys[e.key.toLowerCase()] = true; const m = { '1':'idle','2':'walk','3':'run','4':'jump','5':'pounce','6':'swat','7':'hiss','8':'loaf','9':'stretch',' ':'jump' }; if (m[e.key]) act(m[e.key]); };
+    onkeyup = (e) => keys[e.key.toLowerCase()] = false;
+    window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      state.f += 0.12; const t = state.f;
+      let moveX = 0, moveZ = 0, spd = keys['shift'] ? 0.09 : 0.045;
+      if (keys['arrowleft'] || keys['a']) moveX -= spd;
+      if (keys['arrowright'] || keys['d']) moveX += spd;
+      if (keys['arrowup'] || keys['w']) moveZ -= spd;
+      if (keys['arrowdown'] || keys['s']) moveZ += spd;
+
+      if (moveX || moveZ) {
+        state.target = null;
+        catGroup.position.x = THREE.MathUtils.clamp(catGroup.position.x + moveX, -4.5, 4.5);
+        catGroup.position.z = THREE.MathUtils.clamp(catGroup.position.z + moveZ, -8, 4.2);
+        catGroup.rotation.y = Math.atan2(moveX, moveZ);
+        if (!['jump','pounce','swat','hiss'].includes(state.s)) act(keys['shift'] ? 'run' : 'walk');
+      }
+
+      if (state.target) {
+        const diff = new THREE.Vector3().subVectors(state.target, catGroup.position); diff.y = 0;
+        if (diff.length() > 0.12) { catGroup.rotation.y = Math.atan2(diff.x, diff.z); catGroup.position.add(diff.normalize().multiplyScalar(state.s === 'run' ? 0.085 : 0.04)); }
+        else { state.target = null; act('idle'); }
+      }
+
+      state.y += state.vy;
+      if (state.y > 0) state.vy -= 0.012; else { state.y = 0; state.vy = 0; }
+      bodyPivot.position.y = (state.s === 'loaf' ? 0.28 : 0.55) + state.y;
+      shadow.scale.setScalar(Math.max(0.4, 1 - state.y * 0.25));
+
+      const mov = state.s === 'walk' || state.s === 'run', gait = mov ? Math.sin(t * (state.s === 'run' ? 2.4 : 1.3)) * 0.65 : 0;
+      legFL.visible = legFR.visible = legBL.visible = legBR.visible = state.s !== 'loaf';
+      legFL.rotation.x = legBR.rotation.x = gait;
+      legFR.rotation.x = state.s === 'swat' ? -1.4 + Math.sin(t * 4) * 0.5 : -gait;
+      legBL.rotation.x = -gait;
+      torso.scale.set(1, state.s === 'hiss' ? 1.25 : 1, state.s === 'stretch' ? 1.35 : 1);
+      tailPivot.rotation.y = Math.sin(t * 0.8) * 0.45; tailPivot.rotation.x = state.s === 'hiss' ? 0.7 : 0;
+
+      if (bgImg.naturalWidth > innerWidth) {
+        const maxPan = bgImg.offsetWidth - innerWidth;
+        bgImg.style.transform = `translateX(${-maxPan * ((catGroup.position.x + 4.5) / 9)}px)`;
+      }
+
+      if (state.ai && !moveX && !moveZ && !state.target && --state.timer <= 0) {
+        const list = ['walk','run','idle','loaf','stretch','jump','swat','hiss'];
+        const p = list.at(Math.floor(Math.random() * list.length));
+        if (p === 'walk' || p === 'run') state.target = new THREE.Vector3((Math.random() - 0.5) * 7, 0, -6 + Math.random() * 9);
+        act(p); state.timer = 90 + Math.floor(Math.random() * 130);
+      }
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
